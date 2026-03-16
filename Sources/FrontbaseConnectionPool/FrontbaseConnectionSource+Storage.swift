@@ -27,7 +27,20 @@ public extension Request {
             return eventLoop.makeFailedFuture (NoDatabasePoolError())
         }
 
-        return pool.withConnection (closure)
+        return pool.withConnection { connection in
+            let handler = connection.metricsHandler
+
+            if let metricsHandler = self.application.frontbaseMetricsHandler {
+                connection.metricsHandler = metricsHandler.for (request: self)
+            }
+
+            let result = closure (connection)
+                .always { _ in
+                    connection.metricsHandler = handler
+                }
+
+            return result
+        }
     }
 
     func withConnection<Key: FrontbaseConnectionPoolKey, Result> (_ databaseKey: Key.Type, closure: @escaping (FrontbaseConnection) async throws -> Result) async throws -> Result {
@@ -35,6 +48,17 @@ public extension Request {
             throw NoDatabasePoolError()
         }
 
-        return try await pool.withConnection (closure)
+        return try await pool.withConnection { connection in
+            let handler = connection.metricsHandler
+
+            if let metricsHandler = self.application.frontbaseMetricsHandler {
+                connection.metricsHandler = metricsHandler.for (request: self)
+            }
+            defer { connection.metricsHandler = handler }
+
+            let result = try await closure (connection)
+
+            return result
+        }
     }
 }
